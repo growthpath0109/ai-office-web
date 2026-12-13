@@ -17,6 +17,8 @@
       --me-text: #18181b;
       --pickle-bg: #d1fae5;
       --pickle-accent: #059669;
+      --claude-bg: #ffedd5;
+      --claude-accent: #c2410c;
       --muse-bg: #ede9fe;
       --muse-accent: #7c3aed;
       --badge-bg: #eef2ff;
@@ -235,6 +237,7 @@
       flex-shrink: 0;
     }
     .avatar.pickle { background: var(--pickle-bg); color: var(--pickle-accent); }
+    .avatar.claude { background: var(--claude-bg); color: var(--claude-accent); }
     .avatar.muse { background: var(--muse-bg); color: var(--muse-accent); }
     .bubble-wrap { display: flex; flex-direction: column; gap: 4px; max-width: 78%; }
     .msg-row.me .bubble-wrap { align-items: flex-end; }
@@ -257,6 +260,7 @@
     }
     .bubble.me { background: var(--me-bg); color: var(--me-text); border-top-right-radius: 4px; }
     .bubble.pickle { background: var(--pickle-bg); color: #064e3b; border-top-left-radius: 4px; }
+    .bubble.claude { background: var(--claude-bg); color: #7c2d12; border-top-left-radius: 4px; }
     .bubble.muse { background: var(--muse-bg); color: #3b0764; border-top-left-radius: 4px; }
     .relay-badge {
       align-self: center;
@@ -324,6 +328,7 @@
           <div class="target-row">
             <button class="pill active" data-target="web" type="button">메타 뮤즈에게</button>
             <button class="pill" data-target="pickle" type="button">피클 AI에게</button>
+            <button class="pill" data-target="claude" type="button">클로드 코드에게</button>
           </div>
           <div class="input-row">
             <textarea id="dirInput" rows="2" placeholder="1회 지시할 내용을 입력하세요..."></textarea>
@@ -377,6 +382,16 @@
     const HIDDEN_KEY = "ai_office_hidden_ids";
 
     let dirTarget = "web";
+    // 발신자(source)별 이름·아바타·버블 색. web/agent-room/pickle은 기존 값 그대로입니다.
+    const SOURCE_LABELS = { web: "메타 뮤즈", pickle: "피클 AI", claude: "클로드 코드", "agent-room": "에이전트 회의" };
+    const AVATAR_TEXT = { pickle: "ㅌ", claude: "C", muse: "M" };
+    const RESPONDER_NAME = { pickle: "피클 AI", claude: "클로드 코드", muse: "메타 뮤즈" };
+    function sourceLabel(source) { return SOURCE_LABELS[source] || "메타 뮤즈"; }
+    function responderOf(item) {
+      if (item.source === "pickle") return "pickle";
+      if (item.source === "claude") return "claude";
+      return "muse";
+    }
     let roomMode = localStorage.getItem(MODE_KEY) || "once";
     if (!["once", "meeting", "continuous"].includes(roomMode)) roomMode = "once";
     let meetingTurns = Number(localStorage.getItem(TURNS_KEY) || "4");
@@ -480,7 +495,7 @@
           if (item.status === "done" && !item.acked) unackedIds.push(item.id);
           const card = document.createElement("div");
           card.className = "card";
-          const targetLabel = item.source === "pickle" ? "피클 AI" : "메타 뮤즈";
+          const targetLabel = sourceLabel(item.source);
           const meta = document.createElement("div");
           meta.className = "card-meta";
           meta.innerHTML = `<span>${targetLabel} · ${fmtTime(item.created_at)}</span><span class="tag ${item.status === "done" ? "done" : "pending"}">${item.status === "done" ? "답변 완료" : "대기 중"}</span>`;
@@ -514,14 +529,14 @@
       if (who !== "me") {
         const av = document.createElement("div");
         av.className = "avatar " + who;
-        av.textContent = who === "pickle" ? "ㅌ" : "M";
+        av.textContent = AVATAR_TEXT[who] || "M";
         row.appendChild(av);
       }
       const wrap = document.createElement("div");
       wrap.className = "bubble-wrap";
       const sender = document.createElement("div");
       sender.className = "sender-line";
-      const name = who === "me" ? "나" : (who === "pickle" ? "피클 AI" : "메타 뮤즈");
+      const name = who === "me" ? "나" : (RESPONDER_NAME[who] || "메타 뮤즈");
       sender.textContent = `${name} · ${timeStr}`;
       if (badgeText) {
         const b = document.createElement("span");
@@ -564,8 +579,8 @@
           const badge = item.meeting_id
             ? `회의 ${item.turn_index}/${item.max_turns}` + (rnd > 1 ? ` · ${rnd}회차` : "")
             : "";
-          const responder = item.source === "pickle" ? "pickle" : "muse";
-          const responderName = responder === "pickle" ? "피클AI" : "메타 뮤즈";
+          const responder = responderOf(item);
+          const responderName = RESPONDER_NAME[responder];
           const stateWord = item.status === "pending" ? "전달 중" : (item.status === "stopped" ? "중지됨" : "전달됨");
 
           if (item.reply) {
