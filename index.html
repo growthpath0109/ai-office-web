@@ -285,6 +285,10 @@
     .mode-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .turn-pills { display: none; align-items: center; gap: 6px; }
     .turn-pills.show { display: flex; }
+    .pair-pills { display: none; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pair-pills.show { display: flex; }
+    .pair-pills .pill { padding: 4px 10px; font-size: 12px; }
+    .pair-pills .pair-label { font-size: 11px; color: var(--muted); }
     .hint-line { font-size: 11px; color: var(--muted); }
     .status-bar {
       font-size: 11px;
@@ -360,6 +364,12 @@
             </div>
             <button class="pill stop" id="stopContBtn" type="button" style="display:none;">⏹ 연속 회의 중지</button>
           </div>
+          <div class="pair-pills" id="pairPills">
+            <span class="pair-label">참가자</span>
+            <button class="pill" data-pair="pickle-claude" type="button">피클 ↔ 클로드</button>
+            <button class="pill" data-pair="pickle-muse" type="button">피클 ↔ 뮤즈</button>
+            <button class="pill" data-pair="all-three" type="button">전체 3자</button>
+          </div>
           <div class="hint-line" id="modeHint">메타 뮤즈에게 1회 질문을 보냅니다.</div>
           <div class="input-row">
             <textarea id="roomInput" rows="2" placeholder="질문 내용을 입력하세요..."></textarea>
@@ -379,7 +389,20 @@
     const EMAIL_KEY = "ai_office_user_email";
     const MODE_KEY = "ai_office_room_mode";
     const TURNS_KEY = "ai_office_meeting_turns";
+    const PAIR_KEY = "ai_office_meeting_pair";
     const HIDDEN_KEY = "ai_office_hidden_ids";
+
+    // 자동 회의 참가자 조합 (릴레이 서버 participants 값)
+    const PAIR_OPTIONS = {
+      "pickle-claude": ["pickle", "claude"],
+      "pickle-muse": ["pickle", "agent-room"],
+      "all-three": ["pickle", "claude", "agent-room"],
+    };
+    const PAIR_LABELS = {
+      "pickle-claude": "피클 AI ↔ 클로드 코드",
+      "pickle-muse": "피클 AI ↔ 메타 뮤즈",
+      "all-three": "피클 AI · 클로드 코드 · 메타 뮤즈(3자)",
+    };
 
     let dirTarget = "web";
     // 발신자(source)별 이름·아바타·버블 색. web/agent-room/pickle은 기존 값 그대로입니다.
@@ -396,6 +419,9 @@
     if (!["once", "meeting", "continuous"].includes(roomMode)) roomMode = "once";
     let meetingTurns = Number(localStorage.getItem(TURNS_KEY) || "4");
     if (![4, 6, 8].includes(meetingTurns)) meetingTurns = 4;
+    // 회의 참가자 조합: 기본은 개발 회의가 많은 피클 ↔ 클로드
+    let meetingPair = localStorage.getItem(PAIR_KEY) || "pickle-claude";
+    if (!PAIR_OPTIONS[meetingPair]) meetingPair = "pickle-claude";
     const CONTINUOUS_TURNS = 8;
     // root meeting ids of continuous meetings that are still running (from the last feed)
     let activeContRoots = [];
@@ -632,20 +658,26 @@
       const meetBtn = document.getElementById("modeMeetBtn");
       const contBtn = document.getElementById("modeContBtn");
       const pills = document.getElementById("turnPills");
+      const pairPills = document.getElementById("pairPills");
       const hint = document.getElementById("modeHint");
       const input = document.getElementById("roomInput");
       onceBtn.classList.toggle("active", roomMode === "once");
       meetBtn.classList.toggle("active", roomMode === "meeting");
       contBtn.classList.toggle("active", roomMode === "continuous");
       pills.classList.toggle("show", roomMode === "meeting");
+      pairPills.classList.toggle("show", roomMode !== "once");
+      pairPills.querySelectorAll("[data-pair]").forEach(p => {
+        p.classList.toggle("active", p.dataset.pair === meetingPair);
+      });
       pills.querySelectorAll(".pill").forEach(p => {
         p.classList.toggle("active", Number(p.dataset.turns) === meetingTurns);
       });
+      const pairLabel = PAIR_LABELS[meetingPair];
       if (roomMode === "continuous") {
-        hint.textContent = `8턴씩 자동으로 이어가는 연속 회의를 시작합니다. 8턴이 끝나면 결론을 물고 다음 회차가 자동 시작되고, ⏹ 버튼으로 언제든 멈출 수 있어요.`;
+        hint.textContent = `${pairLabel} 연속 회의를 시작합니다. 8턴씩 자동으로 이어가고, 8턴이 끝나면 결론을 물고 다음 회차가 시작돼요. ⏹ 버튼으로 언제든 멈출 수 있어요.`;
         input.placeholder = "연속 회의 주제를 입력하세요...";
       } else if (roomMode === "meeting") {
-        hint.textContent = `피클 AI ↔ 메타 뮤즈 자동 회의 ${meetingTurns}턴을 시작합니다.`;
+        hint.textContent = `${pairLabel} 자동 회의 ${meetingTurns}턴을 시작합니다. 참가자가 번갈아 답합니다.`;
         input.placeholder = `자동 회의(${meetingTurns}턴) 주제를 입력하세요...`;
       } else {
         hint.textContent = "메타 뮤즈에게 1회 질문을 보냅니다.";
@@ -693,6 +725,14 @@
         syncModeUI();
       });
     });
+    document.querySelectorAll("[data-pair]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        if (!PAIR_OPTIONS[btn.dataset.pair]) return;
+        meetingPair = btn.dataset.pair;
+        localStorage.setItem(PAIR_KEY, meetingPair);
+        syncModeUI();
+      });
+    });
 
     document.getElementById("dirSendBtn").addEventListener("click", async () => {
       const el = document.getElementById("dirInput");
@@ -723,6 +763,7 @@
             meeting_turns: turns,
             topic: isMeeting ? msg : undefined,
             continuous: continuous,
+            participants: isMeeting ? PAIR_OPTIONS[meetingPair] : undefined,
           }),
         });
       } catch (e) {
